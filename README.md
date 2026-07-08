@@ -44,7 +44,7 @@ Before moving on to a real problem that I still don't know how to approach, I wa
 Here is the other problem I am considering and don't know how to approach or handle yet: disk fragmentation. What happens if the disk is heavily utilized and the log appears fragmented? What way is there to recover a log like that? Or, on the contrary, what happens if an attacker decides to fragment the compressed file when deleting it or overwrites the disk with randomized zeros and ones? Furthermore, it is highly likely that metadata is destroyed as well.
 </details>
 
-**Latest update:
+**Latest update:**
 
 I usually think about how to program that fragmentation issue (read the previous approaches), and I think I have found a solution, or at least I've had several ideas, but this is the one that seems most accurate to me after doing some research. 
 
