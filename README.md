@@ -1,4 +1,6 @@
 **flcarve-project** - In development
+
+
 *The project is currently paused because I want to refactor the code. I am learning how to implement functions as solidly as possible and the same with pointers. I am working on this with the K&R book and studying it on my own before returning to the code.*
 
 
