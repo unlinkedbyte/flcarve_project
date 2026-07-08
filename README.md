@@ -46,7 +46,7 @@ Here is the other problem I am considering and don't know how to approach or han
 
 **Latest update:**
 
-I usually think about how to program that fragmentation issue (read the previous approaches), and I think I have found a solution, or at least I've had several ideas, but this is the one that seems most accurate to me after doing some research. 
+Oddly enough, I was reading a technical post on j00ru's blog when my brain, running a background thread, finally connected the dots regarding the disk fragmentation problem. Here is the new approach:
 
 First of all, I want to add that in both tools we are going to implement functions that analyze the mtime bytes (which will tell us the creation date), I would like to add a graph that tells us what percentage of the disk we have analyzed, and that generates a report with the creation date, the offset on the disk, and a sha256 hash so that there is record of the integrity of the recovered log. 
 So, going back to fragmentation; when I was with the first ideas that occurred to me (and which are discarded because they are not viable due to the tremendous use of resources), I saw a big problem that unsettled me (and that caused the current idea to arise) which is (although it might not be entirely accurate perhaps): What would happen if the log were fragmented into 3 parts, the first being the headers (which are always 10 "fixed" bytes, where each byte contains information), the second part, and the footer? I mean, how could we know or extract the middle part with certainty lacking both the footer and the header? It seemed impossible, to say the least, to even imagine it. That is where our beloved inflate() function comes in. 
