@@ -42,10 +42,6 @@ int main (int argc, char *argv[]) {
   // Si el argumento no era "-h", asumimos que argv[1] es la ruta de la imagen de disco
   printf("[+] Target disk image received: %s\n", argv[1]);
 
-  
-  // ***El siguiente paso logico sera abrir el archivo aqui
-
-
   // Intentamos abrir la imagen de disco en modo Lectura Binaria ("rb")
   disk_image = fopen(argv[1], "rb");
   
@@ -109,7 +105,15 @@ int main (int argc, char *argv[]) {
 
   // El bucle lee bloques de 4096 elementos, de 1 byte cada uno
   while ((bytes_read = fread(buffer, 1, sizeof(buffer), disk_image)) > 0) {
-    
+   
+    /* El problema aqui, para haber añadido este bloque, es que bytes_read es un size_t,
+     * que no tiene signo. Si fread devuelve 1, 2 o 3 bytes en el último bloque del disco y luego
+     * calculamos bytes_read - 3 para el límite del for, ocurriría un desbordamiento underflow, es
+     * decir, un numero gigantesco(18 mil millones si no recuerdo mal)
+     * y el bucle intenta acceder a memoria que no le pertenece. 
+     * Este bloque lo que evita es eso, manejando el caso del último bloque antes de entrar a toda la 
+     * lógica principal.
+     */
     if (bytes_read < 4) {
       if (carving == 1) {
         fclose(output_file);
