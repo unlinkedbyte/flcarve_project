@@ -1,11 +1,6 @@
 **flcarve-project** - In development
 
-
-*The project is currently paused because I want to refactor the code. I am learning how to implement functions as solidly as possible and the same with pointers. I am working on this with the K&R book and studying it on my own before returning to the code.*
-
-
-*(Branch: [experiment-entropy](https://github.com/unlinkedbyte/flcarve_project/tree/experiment-entropy))*
-
+*Status (December 2026): active again. I am rewriting flcarve from scratch as v1, which assumes the deleted gzip is stored in contiguous blocks. Fragmented files will come in v2. The first prototype is now in `.docs`, and the research notes below will move there once v1 is ready, so the record of how the ideas and the project evolved is kept. The entropy idea is parked for now, and its branch has been removed.*
 
 I thought about uploading the project when it was finished, but I have discovered that it is an excellent practice among programmers or developers to upload projects and update them frequently. 
 
@@ -33,7 +28,7 @@ Finally, a less elegant option although it is viable (but I consider it dangerou
 </details>
 
 <details>
-<summary><b>Click here to see the last approach</b></summary>
+<summary><b>Click here to see the second approach</b></summary>
 <br> 
 I have been thinking about the project and documenting myself. I discovered (among other things) that you can embed the zlib library into the binary when you compile it with the static flag (gcc -static main.c -lz -o flcarve), which solved the problem raised in point 2. It is also the industry standard, if I am not mistaken. This has triggered two ideas: we are going to build the project using option 1 as the base, and I will create a second branch inside the repository for option 2, named experiment-entropy. There, for pure fun and without the pressure of it having to be perfect, I will try to program Shannon's entropy algorithm. With both projects done, we will see which one is more viable or efficient.
 
@@ -44,8 +39,9 @@ Before moving on to a real problem that I still don't know how to approach, I wa
 Here is the other problem I am considering and don't know how to approach or handle yet: disk fragmentation. What happens if the disk is heavily utilized and the log appears fragmented? What way is there to recover a log like that? Or, on the contrary, what happens if an attacker decides to fragment the compressed file when deleting it or overwrites the disk with randomized zeros and ones? Furthermore, it is highly likely that metadata is destroyed as well.
 </details>
 
-**Latest update:**
-
+<details>
+<summary><b>Click here to see the third approach (fragmentation & functions)</b></summary>
+<br>
 Oddly enough, I was reading a technical post on j00ru's blog when my brain, running a background thread, finally connected the dots regarding the disk fragmentation problem. Here is the new approach:
 
 First of all, I want to add that in both tools we are going to implement functions that analyze the mtime bytes (which will tell us the creation date), I would like to add a graph that tells us what percentage of the disk we have analyzed, and that generates a report with the creation date, the offset on the disk, and a sha256 hash so that there is record of the integrity of the recovered log. 
@@ -56,4 +52,12 @@ We are going to do a brief review of how ext4 works (and ext3 and 2 follow the s
 Knowing this, my idea to solve the fragmentation of a gzip without melting the CPU is the following: The first thing would be to do a preliminary investigation because we will analyze the creation dates of the gzips, which will save us many targets. Suppose we know it happened on day x and there is only one log close to that day or on the same one. First of all, the tool will save all valid gzip headers found and show us their respective dates. Then, we will proceed to choose one (in an extreme case, we can simply run the tool again and use another header, no problem). Also, before anything else, the tool will calculate the size of the block groups by analyzing s_blocks_per_group and s_log_block_size from the superblock. Knowing where the log started, (in case it was in a dd image and for whatever reason it falls on an odd-numbered offset) and the size of the block groups, we will calculate first of all the exact offset to match this byte with the beginning of some block (we will synchronize). Then, we will use threads to search for the next fragment in a coordinated way, but jumping from block to block (every 4096 bytes) and searching first only within the block group where the cut occurred. Each thread will pass the start of each block to inflate. If the block is garbage, zlib will reject it in a short time, so the scan should go quite fast. We will also do this with quite a few neighboring blocks, assuming a considerable but logical size at the same time. If nothing is found, you will be warned of extreme fragmentation (in case it turns out that the fragment is at the beginning and the other at the end of the hard drive) and it will securely ask you if you want to proceed to scan the entire disk with this block jumping method. When a thread finds the real end, zlib will return Z_STREAM_END. Now, could it be that a fragment mathematically fits as a compressed file and it turns out that we saved garbage? I still have to develop this part, but what we could do in that case would be to split the screen (leaving the tool running in one of them) and analyze the log on the right one with its pertinent report. If it is a valid log but saves cluttered garbage, what could be done would be to save the offsets of those fragments at the point we found them and proceed to launch another scan and keep trying until we find what we are looking for (I repeat, I must work on this still, but I like to leave it written down here). Then, could there be problems with the threads that, due to my current ignorance, I have not taken into account? Absolutely. Many things are missing but I think the final product can turn out to be quite cool.
 
 So, when I finally finish flcarve, I have a big doubt. Should I move on to the next project(slack space scanner) or the other project (UEFI Boot Auditor) to keep learning, or should I try to program this idea about fragmentation into a new tool(for example, fgcarve) despite its complexity? I like both choices, so we'll see which one I go with.
+</details>
 
+**Update (December 2026): back to the project**
+
+After a few months away, I'm resuming flcarve with a clearer plan. Some ideas from the notes above held up, while others changed.
+
+**v1** will be built entirely on `inflate()`, with zlib statically linked. Headers will only be searched at 512-byte boundaries, since every partition starts on a sector boundary and every filesystem block is a multiple of 512 bytes. There will be one report for every recovered file, with its offset and more information. One correction to my earlier notes is that the gzip MTIME is not the creation date, but the last modification time of the original log.
+
+After **v2** (which I'll try to get to once v1 is done and I've polished a few other projects), I'd also like to add a GUI for manual reassembly: pick a candidate fragment, see what it decompresses into from the saved state, and chain the pieces together yourself when the automatic search isn't sure. A panel on the right side, for example, would show the decompressed log.
