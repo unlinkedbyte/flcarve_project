@@ -8,6 +8,7 @@
 #include <sys/types.h>
 #include <getopt.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 
 #define FLCARVE_VERSION "1.0.0"
 
@@ -36,6 +37,7 @@ int parse_args(int argc, char *argv[], struct options *opts) {
     { "output",  required_argument, NULL, 'o'},
     { 0, 0, 0, 0 }
   };
+  
   int c; 
   while ((c = getopt_long(argc, argv, "hVo:", long_opts, NULL)) != -1) {
     switch (c) {
@@ -58,6 +60,33 @@ int parse_args(int argc, char *argv[], struct options *opts) {
   }
 
   return 0;
+}
+
+int open_image(const char *path) {
+  int fd = open(path, O_RDONLY);
+  if (fd == -1) {
+    return -1;
+  }
+  return fd;
+}
+
+int check_image(int fd) {
+  struct stat st;
+
+  if (fstat(fd, &st) == -1) {
+    return -1;
+  }
+
+  if (S_ISREG(st.st_mode) || S_ISBLK(st.st_mode)) { /* Is a regular file or a disk? man 7 inode */
+    return 0;
+  }
+
+  return -1;
+}
+
+off_t image_size(int fd) {
+  off_t position = lseek(fd, 0, SEEK_END);
+  return position;
 }
 
 int main(int argc, char *argv[]) {
@@ -91,9 +120,33 @@ int main(int argc, char *argv[]) {
     return EXIT_FAILURE;
   }
 
-
   printf("output_dir: %s\n", opts.output_dir ? opts.output_dir : "(none)");
   printf("image_path: %s\n", opts.image_path ? opts.image_path : "(none)");
+
+  int fd = open_image(opts.image_path);
+  if (fd == -1) {
+    perror(opts.image_path);
+    return EXIT_FAILURE;
+  }
+ 
+  int check = check_image(fd);
+  if (check == -1) {
+    fprintf(stderr, "%s: not a regular file or a block device\n", opts.image_path);
+    print_usage(stderr);
+    close(fd);
+    return EXIT_FAILURE;
+  }
+
+  off_t size = image_size(fd);
+  if (size == -1) {
+    perror(opts.image_path);
+    close(fd);
+    return EXIT_FAILURE;
+  }
+
+  printf("size: %lld\n", (long long)size);
+
+  close(fd);
 
   return EXIT_SUCCESS;
 }
