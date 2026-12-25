@@ -11,6 +11,8 @@
 #include <sys/stat.h>
 
 #define FLCARVE_VERSION "1.0.0"
+#define HEADER_SIZE 10
+#define SIZE_DISK_SECTOR 512
 
 struct options {
   const char *output_dir;
@@ -89,6 +91,31 @@ off_t image_size(int fd) {
   return position;
 }
 
+/* 1 if the header looks like the start of a gzip header */
+int is_gzip_header(const unsigned char *header) {
+  const unsigned char magic_bytes[] = { 0x1F, 0x8B, 0x08 };
+  
+  if (memcmp(header, magic_bytes, sizeof(magic_bytes)) == 0 && (header[3] & 0xE0) == 0) {
+    return 1;
+  }
+
+  return 0;
+}
+
+int is_gzip_at(int fd, off_t offset) {
+  unsigned char header[HEADER_SIZE];
+  
+  ssize_t n = pread(fd, header, HEADER_SIZE, offset);
+  if (n == -1) {
+    return -1;
+  } else if (n < HEADER_SIZE) {
+    return 0; /* not a gzip, so it keeps searching */ 
+  }
+
+  return is_gzip_header(header);
+}
+
+
 int main(int argc, char *argv[]) {
 
   struct options opts = {0};
@@ -145,6 +172,12 @@ int main(int argc, char *argv[]) {
   }
 
   printf("size: %lld\n", (long long)size);
+
+  for (off_t offset = 0; offset < size; offset += SIZE_DISK_SECTOR) {
+    if (is_gzip_at(fd, offset) == 1) {
+      printf("gzip at offset %lld\n", (long long)offset);
+    }
+  }
 
   close(fd);
 
