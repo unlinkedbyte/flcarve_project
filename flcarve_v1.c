@@ -9,16 +9,25 @@
 #include <getopt.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <stdint.h>
+#include <time.h>
 
 #define FLCARVE_VERSION "1.0.0"
 #define HEADER_SIZE 10
 #define SIZE_DISK_SECTOR 512
+
 
 struct options {
   const char *output_dir;
   const char *image_path;
   int show_help;    /* 1 if -h was given */
   int show_version; /* 1 if -V was given */
+};
+
+struct gzip_header {
+  uint32_t mtime;
+  unsigned char xfl; /* level of compression */
+  unsigned char os; /* operating system */
 };
 
 void print_usage(FILE *out) {
@@ -117,7 +126,7 @@ int is_gzip_at(int fd, off_t offset) {
 
 /* Looks for the next gzip header from start on. Return 1 if there is one, 0 if there are no more
  * or -1 on a read error */
-int find_next_gzip(int fd, off_t size, off_t start, off_t *found) {
+int find_next_gzip(int fd, off_t size, off_t start, off_t *found_offset) {
   for (off_t offset = start; offset < size; offset += SIZE_DISK_SECTOR) {
     int result = is_gzip_at(fd, offset);
 
@@ -126,7 +135,7 @@ int find_next_gzip(int fd, off_t size, off_t start, off_t *found) {
     }
 
     if (result == 1) {
-      *found = offset;
+      *found_offset = offset;
       return 1;
     }
   }
@@ -134,9 +143,28 @@ int find_next_gzip(int fd, off_t size, off_t start, off_t *found) {
 }
 
 
+int read_gzip_header(int fd, off_t offset, struct gzip_header *info) {
+  unsigned char header[HEADER_SIZE];
+
+  ssize_t n = pread(fd, header, HEADER_SIZE, offset);
+  if (n < HEADER_SIZE) {
+    return -1;
+  }
+
+  info->xfl = header[8];
+  info->os = header[9];
+  info->mtime = (uint32_t)header[4]
+              | (uint32_t)header[5] << 8
+              | (uint32_t)header[6] << 16
+              | (uint32_t)header[7] << 24;
+  return 0;
+}
+
+
 int main(int argc, char *argv[]) {
 
   struct options opts = {0};
+  struct gzip_header bytes_info = {0};
 
   if (parse_args(argc, argv, &opts) != 0) {
     print_usage(stderr);
@@ -192,12 +220,26 @@ int main(int argc, char *argv[]) {
   printf("size: %lld\n", (long long)size);
 
   off_t start = 0;
-  off_t found = 0;
+  off_t found_offset = 0;
   int result = 0;
 
-  while ((result = find_next_gzip(fd, size, start, &found)) == 1) {
-    printf("gzip at offset: %lld\n", (long long)found);
-    start = found + SIZE_DISK_SECTOR;
+  while ((result = find_next_gzip(fd, size, start, &found_offset)) == 1) {
+    printf("gzip at offset: %lld\n", (long long)found_offset);
+
+    if (read_gzip_header(fd, found_offset, &bytes_info) == -1) {
+      perror(opts.image_path);
+      close(fd);
+      return EXIT_FAILURE;
+    }
+
+    time_t seconds = bytes_info.mtime;
+    struct tm *utc = gmtime(&seconds);
+
+    char date[32];
+    strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", utc);
+    printf("    xfl: %d, os: %d, mtime: %s\n", bytes_info.xfl, bytes_info.os, bytes_info.mtime ? date : "(none)");
+
+    start = found_offset + SIZE_DISK_SECTOR;
   }
 
   if (result == -1) {
