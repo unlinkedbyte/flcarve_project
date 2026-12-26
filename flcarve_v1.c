@@ -115,6 +115,24 @@ int is_gzip_at(int fd, off_t offset) {
   return is_gzip_header(header);
 }
 
+/* Looks for the next gzip header from start on. Return 1 if there is one, 0 if there are no more
+ * or -1 on a read error */
+int find_next_gzip(int fd, off_t size, off_t start, off_t *found) {
+  for (off_t offset = start; offset < size; offset += SIZE_DISK_SECTOR) {
+    int result = is_gzip_at(fd, offset);
+
+    if (result == -1) {
+      return -1;
+    }
+
+    if (result == 1) {
+      *found = offset;
+      return 1;
+    }
+  }
+  return 0;
+}
+
 
 int main(int argc, char *argv[]) {
 
@@ -173,10 +191,19 @@ int main(int argc, char *argv[]) {
 
   printf("size: %lld\n", (long long)size);
 
-  for (off_t offset = 0; offset < size; offset += SIZE_DISK_SECTOR) {
-    if (is_gzip_at(fd, offset) == 1) {
-      printf("gzip at offset %lld\n", (long long)offset);
-    }
+  off_t start = 0;
+  off_t found = 0;
+  int result = 0;
+
+  while ((result = find_next_gzip(fd, size, start, &found)) == 1) {
+    printf("gzip at offset: %lld\n", (long long)found);
+    start = found + SIZE_DISK_SECTOR;
+  }
+
+  if (result == -1) {
+    perror(opts.image_path);
+    close(fd);
+    return EXIT_FAILURE;
   }
 
   close(fd);
