@@ -11,11 +11,12 @@
 #include <sys/stat.h>
 #include <stdint.h>
 #include <time.h>
+#include <zlib.h>
 
 #define FLCARVE_VERSION "1.0.0"
 #define HEADER_SIZE 10
 #define SIZE_DISK_SECTOR 512
-
+#define CHUNK_SIZE 4096
 
 struct options {
   const char *output_dir;
@@ -28,6 +29,14 @@ struct gzip_header {
   uint32_t mtime;
   unsigned char xfl; /* level of compression */
   unsigned char os; /* operating system */
+};
+
+enum gzip_status { GZIP_VALID, GZIP_FALSE, GZIP_CUT };
+
+struct gzip_result {
+  enum gzip_status status;
+  off_t end_offset;
+  off_t unpacked_size;
 };
 
 void print_usage(FILE *out) {
@@ -160,11 +169,60 @@ int read_gzip_header(int fd, off_t offset, struct gzip_header *info) {
   return 0;
 }
 
+/* Decompresses the gzip at offset to see where it ends and if it is whole. Returns 0 if it 
+ * could be checked, going the answer to *gzip */
+int check_gzip(int fd, off_t offset, struct gzip_result *gzip) {
+  z_stream stream = {0};
+
+  int ret = inflateInit2(&stream, 16 + MAX_WBITS);
+
+  if (ret != Z_OK) {
+    return -1;
+  }
+
+  unsigned char in[CHUNK_SIZE];
+  unsigned char out[CHUNK_SIZE];
+  off_t position = offset;
+
+  while (ret == Z_OK) {
+    if (stream.avail_in == 0) {
+      ssize_t n = pread(fd, in, CHUNK_SIZE, position);
+      if (n == -1) {
+        inflateEnd(&stream);
+        return -1;
+      }
+      stream.next_in = in;
+      stream.avail_in = n;
+      position += n;
+    }
+
+    stream.next_out = out;
+    stream.avail_out = CHUNK_SIZE;
+    ret = inflate(&stream, Z_NO_FLUSH);
+  }
+
+  gzip->end_offset = offset + stream.total_in;
+  gzip->unpacked_size = stream.total_out;
+
+  if (ret == Z_STREAM_END) {
+    gzip->status = GZIP_VALID;
+  } else if (stream.total_out == 0) {
+    gzip->status = GZIP_FALSE;
+  } else {
+    gzip->status = GZIP_CUT;
+  }
+
+  inflateEnd(&stream);
+
+  return 0;
+}
+
 
 int main(int argc, char *argv[]) {
 
   struct options opts = {0};
   struct gzip_header bytes_info = {0};
+  struct gzip_result zlib_info = {0};
 
   if (parse_args(argc, argv, &opts) != 0) {
     print_usage(stderr);
@@ -231,6 +289,14 @@ int main(int argc, char *argv[]) {
       close(fd);
       return EXIT_FAILURE;
     }
+
+    if (check_gzip(fd, found_offset, &zlib_info) == -1) {
+      perror(opts.image_path);
+      close(fd);
+      return EXIT_FAILURE;
+    }
+
+    printf("    status: %d, end: %lld, unpacked: %lld\n", zlib_info.status, (long long)zlib_info.end_offset, (long long)zlib_info.unpacked_size);
 
     time_t seconds = bytes_info.mtime;
     struct tm *utc = gmtime(&seconds);
